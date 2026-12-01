@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Link2, RefreshCw, Usb } from 'lucide-react';
 import type {
   AIAlertEvent,
   PunchRecord,
@@ -24,6 +24,11 @@ import {
   subscribeRaceRealtime,
   syncStationsCloud,
 } from '../lib/supabase';
+import {
+  isWebSerialSupported,
+  OrivexWebSerial,
+  type ParsedSerialEvent,
+} from '../lib/webSerial';
 import { Esp32ConnectionBar } from '../components/console/Esp32ConnectionBar';
 import { TopoMapPanel } from '../components/console/TopoMapPanel';
 import { AiSafetyPanel } from '../components/console/AiSafetyPanel';
@@ -70,18 +75,39 @@ export const ConsolePage: React.FC = () => {
     'TAP GELANG 13.56MHZ',
   ]);
   const [serialLogs, setSerialLogs] = useState<string[]>([
-    '[08:00:00] BOOT_OK,ESP32-S3/C3,DS3231_TCXO,W25Q32_4MB',
+    '[08:00:00] BOOT_OK,ESP32-C3+ESP-32S,DS3231,PN532',
     '[08:00:02] ESP_NOW_SYNC,4_NODES,DRIFT_MAX_1.9PPM',
   ]);
 
-  // Status koneksi Cloud Supabase & USB Web Serial (USB aktif di Tahap 5)
-  const [usbConnected] = useState<boolean>(false);
+  // Koneksi USB-C Web Serial + Pemetaan UID Gelang Fisik
+  const serialRef = useRef<OrivexWebSerial>(new OrivexWebSerial());
+  const [usbConnected, setUsbConnected] = useState<boolean>(false);
+  const [usbPortLabel, setUsbPortLabel] = useState<string>('ESP32 USB-C');
+  const [usbNotice, setUsbNotice] = useState<string | null>(null);
+  const [unassignedTag, setUnassignedTag] = useState<{
+    uid: string;
+    stationCode: StationCode;
+    timestampMs: number;
+  } | null>(null);
+  const [bindTargetBib, setBindTargetBib] = useState<string>('08');
+
+  // Koneksi Cloud Supabase
   const [cloudConnected, setCloudConnected] = useState<boolean>(false);
   const [cloudLoading, setCloudLoading] = useState<boolean>(isSupabaseConfigured);
   const [cloudError, setCloudError] = useState<string | null>(null);
 
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
+  const runnersRef = useRef(runners);
+  runnersRef.current = runners;
+
+  // Tutup port serial dengan aman saat pindah halaman
+  useEffect(() => {
+    const serial = serialRef.current;
+    return () => {
+      void serial.disconnect();
+    };
+  }, []);
 
   // Detak jam simulasi 1 Hz
   useEffect(() => {
@@ -95,7 +121,6 @@ export const ConsolePage: React.FC = () => {
     setSerialLogs((prev) => [`[${formatClockWib(Date.now())}] ${msg}`, ...prev].slice(0, 80));
   }, []);
 
-  // Muat state dari Supabase (atau fallback lokal bila offline)
   const loadCloudData = useCallback(async () => {
     if (!isSupabaseConfigured) {
       setCloudLoading(false);
@@ -126,10 +151,8 @@ export const ConsolePage: React.FC = () => {
     }
   }, [appendLog]);
 
-  // Initial load + Supabase Realtime WebSocket subscription
   useEffect(() => {
     void loadCloudData();
-
     if (!isSupabaseConfigured) return;
 
     const unsubscribe = subscribeRaceRealtime({
@@ -160,7 +183,6 @@ export const ConsolePage: React.FC = () => {
     return () => unsubscribe();
   }, [loadCloudData, appendLog]);
 
-  // Re-evaluasi semua pelari saat threshold AI berubah
   const evaluatedRunners = useMemo(() => {
     return runners.map((r) => {
       const res = evaluateRunner(r, simClockMs, aiThreshold);
@@ -184,7 +206,7 @@ export const ConsolePage: React.FC = () => {
     return evaluatedRunners.find((r) => r.bib === selectedBib) ?? evaluatedRunners[0];
   }, [evaluatedRunners, selectedBib]);
 
-  // Handler utama penerimaan punch (Update UI instan + Auto-Push ke Supabase)
+  // Handler utama penerimaan punch (Simulator, USB Web Serial, dan Cloud)
   const recordPunch = useCallback(
     (
       bib: string,
@@ -221,12 +243,12 @@ export const ConsolePage: React.FC = () => {
       setLastTapFlash(isErr ? 'ERR' : 'OK');
       setTimeout(() => setLastTapFlash('NONE'), 1400);
 
-      if (soundEnabled) playPiezoBeep(isErr ? 'ALERT' : 'OK');
+      if (soundEnabledRef.current) playPiezoBeep(isErr ? 'ALERT' : 'OK');
 
       setOledLines([
         `${stationCode} TAP: BIB #${bib}`,
         `WAKTU: ${formatClockWib(ts)} WIB`,
-        isErr ? `ALERT: ${matchedRunner?.status}` : 'SAVED: TAG + W25Q32',
+        isErr ? `ALERT: ${matchedRunner?.status}` : `SRC: ${source}`,
       ]);
 
       appendLog(`PUNCH,${bib},${stationCode},${source},${ts}`);
@@ -247,11 +269,138 @@ export const ConsolePage: React.FC = () => {
         });
       }
     },
-    [simClockMs, aiThreshold, soundEnabled, appendLog]
+    [simClockMs, aiThreshold, appendLog]
   );
 
+  // Handler event serial masuk dari ESP32 fisik (NodeMCU ESP-32S / ESP32-C3 SuperMini)
+  const handleSerialEvent = useCallback(
+    (ev: ParsedSerialEvent) => {
+      if (ev.type === 'STATUS') {
+        appendLog(`ESP32_RAW,${ev.raw}`);
+        return;
+      }
+
+      if (ev.type === 'SYNC_OK') {
+        const nowIso = new Date(ev.timestampMs).toISOString();
+        setStations((prev) =>
+          prev.map((st) =>
+            st.code === ev.stationCode
+              ? { ...st, isOnline: true, lastSyncIso: nowIso }
+              : st
+          )
+        );
+        setOledLines([
+          `HW SYNC OK: ${ev.stationCode}`,
+          `JAM: ${formatClockWib(ev.timestampMs)}`,
+          `BAT: ${ev.voltageLabel} (${ev.batteryPctLabel})`,
+        ]);
+        appendLog(`ESP32_SYNC_OK,${ev.stationCode},${ev.voltageLabel},${ev.batteryPctLabel}`);
+        return;
+      }
+
+      if (ev.type === 'PUNCH') {
+        const currentRunners = runnersRef.current;
+        const byUid = currentRunners.find(
+          (r) => r.tagUid.toUpperCase() === ev.tagUid.toUpperCase()
+        );
+        const byBib =
+          ev.bib !== 'AUTO' ? currentRunners.find((r) => r.bib === ev.bib) : undefined;
+        const matched = byUid ?? byBib;
+
+        if (matched) {
+          setUnassignedTag(null);
+          recordPunch(matched.bib, ev.stationCode, 'USB_SERIAL', ev.timestampMs);
+        } else {
+          // Gelang RFID fisik baru terdeteksi -> tawarkan 1-klik bind ke pelari demo!
+          setUnassignedTag({
+            uid: ev.tagUid,
+            stationCode: ev.stationCode,
+            timestampMs: ev.timestampMs,
+          });
+          setSelectedStation(ev.stationCode);
+          setLastTapFlash('OK');
+          setTimeout(() => setLastTapFlash('NONE'), 1200);
+          if (soundEnabledRef.current) playPiezoBeep('OK');
+          setOledLines([
+            `UID BARU: ${ev.tagUid.slice(-8)}`,
+            `POS: ${ev.stationCode} (USB-C)`,
+            'KLIK PASANGKAN KE BIB',
+          ]);
+          appendLog(`NEW_TAG_DETECTED,${ev.tagUid},${ev.stationCode}`);
+        }
+      }
+    },
+    [appendLog, recordPunch]
+  );
+
+  const handleBindPhysicalTag = () => {
+    if (!unassignedTag) return;
+    const { uid, stationCode, timestampMs } = unassignedTag;
+
+    setRunners((prev) =>
+      prev.map((r) => (r.bib === bindTargetBib ? { ...r, tagUid: uid } : r))
+    );
+    setUnassignedTag(null);
+    appendLog(`BIND_TAG_OK,${uid}->BIB_${bindTargetBib}`);
+
+    // Langsung catat tap pertamanya
+    setTimeout(() => {
+      recordPunch(bindTargetBib, stationCode, 'USB_SERIAL', timestampMs);
+    }, 30);
+  };
+
+  // Hubungkan / Putuskan kabel USB-C ESP32 via Web Serial API
+  const handleConnectUsb = async () => {
+    setUsbNotice(null);
+
+    if (usbConnected) {
+      await serialRef.current.disconnect();
+      setUsbConnected(false);
+      appendLog('USB_SERIAL_DISCONNECTED');
+      return;
+    }
+
+    if (!isWebSerialSupported()) {
+      setUsbNotice(
+        'Web Serial API hanya didukung di Google Chrome / Microsoft Edge desktop. Anda tetap bisa memakai Simulator Tap & Cloud Realtime.'
+      );
+      return;
+    }
+
+    try {
+      const label = await serialRef.current.connect({
+        baudRate: 115200,
+        onEvent: handleSerialEvent,
+        onDisconnect: () => {
+          setUsbConnected(false);
+          appendLog('USB_SERIAL_PORT_CLOSED');
+        },
+        onError: (msg) => {
+          setUsbNotice(msg);
+          appendLog(`USB_SERIAL_ERR,${msg}`);
+        },
+      });
+      setUsbPortLabel(label);
+      setUsbConnected(true);
+      if (soundEnabled) playPiezoBeep('OK');
+      setOledLines([
+        `USB TERHUBUNG: ${label}`,
+        'BAUDRATE: 115200 CSV',
+        'SIAP TERIMA TAP RFID',
+      ]);
+      appendLog(`USB_SERIAL_CONNECTED,${label},115200`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuka port USB ESP32';
+      if (!msg.toLowerCase().includes('no port selected')) {
+        setUsbNotice(msg);
+      }
+      appendLog(`USB_SERIAL_CANCEL,${msg}`);
+    }
+  };
+
   const handleSyncEspNow = () => {
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
     setStations((prev) =>
       prev.map((st) => ({
         ...st,
@@ -259,10 +408,17 @@ export const ConsolePage: React.FC = () => {
         lastSyncIso: nowIso,
       }))
     );
+
+    // Jika ESP32 tersambung USB-C, kirim perintah SYNC,<epoch_ms> untuk broadcast ESP-NOW!
+    if (usbConnected) {
+      void serialRef.current.sendCommand(`SYNC,${nowMs}`);
+      appendLog(`TX_USB_CMD,SYNC,${nowMs}`);
+    }
+
     setOledLines([
       'ESP-NOW MESH SYNC OK',
       `4/4 NODE @ ${formatClockWib(simClockMs)}`,
-      'OFFLINE MODE: READY',
+      usbConnected ? 'BROADCAST KE C3 AKTIF' : 'OFFLINE MODE: READY',
     ]);
     if (soundEnabled) playPiezoBeep('OK');
     appendLog(`ESP_NOW_SYNC,4_NODES,OFFLINE_OK,${simClockMs}`);
@@ -346,6 +502,7 @@ export const ConsolePage: React.FC = () => {
     setStations(INITIAL_STATIONS);
     setRunners(INITIAL_RUNNERS);
     setAcknowledgedIds({});
+    setUnassignedTag(null);
     setAiThreshold(0.6);
     setSimClockMs(RACE_BASE_MS + 3480_000);
     setSelectedStation('POS31');
@@ -363,15 +520,6 @@ export const ConsolePage: React.FC = () => {
         appendLog(`CLOUD_RESET_WARN,${err instanceof Error ? err.message : 'error'}`);
       });
     }
-  };
-
-  const handleConnectUsbPlaceholder = () => {
-    appendLog('USB_SERIAL_INFO: Driver Web Serial API aktif pada Tahap 5 (gunakan Chrome/Edge).');
-    setOledLines([
-      'USB WEB SERIAL READY',
-      'TAHAP 5: LINK ESP32',
-      'BAUDRATE: 115200 CSV',
-    ]);
   };
 
   const handleAcknowledgeAlert = (alertId: string) => {
@@ -392,18 +540,79 @@ export const ConsolePage: React.FC = () => {
       <Esp32ConnectionBar
         clockLabel={formatClockWib(simClockMs)}
         usbConnected={usbConnected}
-        usbPortLabel="COM4"
+        usbPortLabel={usbPortLabel}
         cloudConnected={cloudConnected}
         soundEnabled={soundEnabled}
         activeDemoStep={activeDemoStep}
         onToggleSound={() => setSoundEnabled((prev) => !prev)}
-        onConnectUsb={handleConnectUsbPlaceholder}
+        onConnectUsb={() => void handleConnectUsb()}
         onSyncEspNow={handleSyncEspNow}
         onRunDemoStep={handleRunDemoStep}
         onResetDemo={handleResetDemo}
       />
 
-      {/* Banner Error / Status Cloud Non-Blocking (Fallback Offline tetap jalan) */}
+      {/* Notifikasi USB Serial */}
+      {usbNotice && (
+        <div className="mx-auto mt-4 max-w-[1440px] px-6 sm:px-10">
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-brand bg-brand/10 px-4 py-3 font-mono text-xs text-ink">
+            <div className="flex items-center gap-2">
+              <Usb className="h-4 w-4 shrink-0 text-brand-text" aria-hidden="true" />
+              <span>{usbNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUsbNotice(null)}
+              className="min-h-[32px] border border-line-strong px-3 font-bold"
+            >
+              TUTUP
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Pita 1-Klik Pasang Gelang RFID Fisik Baru ke Pelari Demo */}
+      {unassignedTag && (
+        <div className="mx-auto mt-4 max-w-[1440px] px-6 sm:px-10">
+          <div className="flex flex-col justify-between gap-3 border-2 border-brand bg-surface p-4 sm:flex-row sm:items-center">
+            <div className="font-mono text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold text-brand-text">
+                <Link2 className="h-4 w-4" aria-hidden="true" />
+                GELANG RFID FISIK BARU TERDETEKSI DI {unassignedTag.stationCode}
+              </span>
+              <p className="mt-1 text-ink">
+                UID: <strong>{unassignedTag.uid}</strong> belum terdaftar. Pilih pelari untuk
+                langsung memasangkan gelang fisik ini:
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="bind-bib-select" className="sr-only">
+                Pilih pelari tujuan
+              </label>
+              <select
+                id="bind-bib-select"
+                value={bindTargetBib}
+                onChange={(e) => setBindTargetBib(e.target.value)}
+                className="min-h-[40px] border border-line-strong bg-canvas px-3 font-mono text-xs text-ink"
+              >
+                {runners.map((r) => (
+                  <option key={r.bib} value={r.bib}>
+                    #{r.bib} - {r.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleBindPhysicalTag}
+                className="min-h-[40px] bg-brand px-4 font-mono text-xs font-bold text-[#0B0B0D]"
+              >
+                PASANGKAN &amp; CATAT TAP
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Banner Error Cloud Non-Blocking */}
       {cloudError && (
         <div className="mx-auto mt-4 max-w-[1440px] px-6 sm:px-10">
           <div className="flex flex-wrap items-center justify-between gap-3 border border-danger bg-danger/10 px-4 py-3 font-mono text-xs text-danger">

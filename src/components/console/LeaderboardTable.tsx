@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { RunnerRecord, RunnerStatus } from '../../types/orivex';
 import { formatClockWib, formatDuration, getRunnerTotalMs } from '../../lib/isolationForest';
+import RubberSegment, { type RubberSegmentItem } from '../reactbits/RubberSegment';
 
 interface LeaderboardTableProps {
   runners: RunnerRecord[];
@@ -22,6 +23,14 @@ const BADGE_STYLE: Record<RunnerStatus, string> = {
   SAR_ALERT: 'border-danger text-danger bg-danger/10',
   MISSED_PUNCH: 'border-brand text-brand-text bg-brand/10',
 };
+
+const STATUS_FILTER_ITEMS: RubberSegmentItem[] = [
+  { value: 'ALL', label: 'ALL' },
+  { value: 'SAR_ALERT', label: 'SAR' },
+  { value: 'MISSED_PUNCH', label: 'DNF' },
+  { value: 'FINISHED', label: 'FINISHED' },
+  { value: 'RACING', label: 'RACING' },
+];
 
 export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
   runners,
@@ -60,7 +69,7 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
 
   return (
     <div className="border border-line bg-surface">
-      <div className="flex flex-col justify-between gap-3 border-b border-line bg-elevated px-5 py-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-3 border-b border-line bg-elevated px-5 py-3 lg:flex-row lg:items-center">
         <div>
           <span className="font-mono text-[10px] font-bold tracking-widest text-brand-text">
             03 / VERIFIKASI SPLIT-TIME &amp; ANTI-CHEAT
@@ -85,30 +94,30 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter BIB / nama..."
-              className="min-h-[38px] w-44 border border-line-strong bg-canvas pl-8 pr-2.5 font-mono text-xs text-ink placeholder:text-muted"
+              className="min-h-[36px] w-44 border border-line-strong bg-canvas pl-8 pr-2.5 font-mono text-xs text-ink placeholder:text-muted"
             />
           </div>
 
-          {(['ALL', 'SAR_ALERT', 'MISSED_PUNCH', 'FINISHED', 'RACING'] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setFilter(st)}
-              className={`min-h-[38px] border px-2.5 font-mono text-[10px] font-bold ${
-                filter === st
-                  ? 'border-ink bg-ink text-canvas'
-                  : 'border-line bg-canvas text-ink hover:border-ink'
-              }`}
-            >
-              {st === 'ALL'
-                ? 'ALL'
-                : st === 'SAR_ALERT'
-                  ? 'SAR'
-                  : st === 'MISSED_PUNCH'
-                    ? 'DNF'
-                    : st}
-            </button>
-          ))}
+          <div className="max-w-full overflow-x-auto">
+            <RubberSegment
+              items={STATUS_FILTER_ITEMS}
+              value={filter}
+              onChange={(val) => setFilter(val as 'ALL' | RunnerStatus)}
+              trackColor="var(--bg-canvas)"
+              thumbColor="var(--text-primary)"
+              textColor="var(--text-primary)"
+              activeTextColor="var(--bg-canvas)"
+              size="sm"
+              radius={0}
+              inset={3}
+              equalSlots={false}
+              stretch={85}
+              squash={2}
+              draggable
+              aria-label="Filter status pelari konsol"
+              className="font-mono"
+            />
+          </div>
         </div>
       </div>
 
@@ -169,10 +178,16 @@ export const LeaderboardTable: React.FC<LeaderboardTableProps> = ({
                       <span
                         className={`inline-flex items-center gap-1 border px-2 py-0.5 text-[10px] font-bold ${BADGE_STYLE[r.status]}`}
                       >
-                        {r.status === 'FINISHED' && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
+                        {r.status === 'FINISHED' && (
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        )}
                         {r.status === 'RACING' && <Clock className="h-3 w-3" aria-hidden="true" />}
-                        {r.status === 'SAR_ALERT' && <ShieldAlert className="h-3 w-3" aria-hidden="true" />}
-                        {r.status === 'MISSED_PUNCH' && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
+                        {r.status === 'SAR_ALERT' && (
+                          <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        {r.status === 'MISSED_PUNCH' && (
+                          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                        )}
                         <span>{r.status.replace('_', ' ')}</span>
                       </span>
                     </td>

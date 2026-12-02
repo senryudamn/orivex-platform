@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
+import Magnet from '../reactbits/Magnet';
 
 export const ManifestoBanner: React.FC = () => {
   return (
@@ -21,13 +22,15 @@ export const ManifestoBanner: React.FC = () => {
             REKAP HASIL LOMBA BEBAS SENGKETA, BEBAS SAMPAH KERTAS DI HUTAN, DAN LANGSUNG
             TERHUBUNG KE ESP32-S3 LEWAT USB-C ATAU CLOUDFLARE.
           </p>
-          <Link
-            to="/console"
-            className="inline-flex min-h-[48px] items-center gap-4 bg-brand px-6 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0D] transition-transform hover:brightness-110"
-          >
-            <span>HUBUNGKAN ESP32 SEKARANG</span>
-            <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+          <Magnet padding={56} magnetStrength={5} maxOffset={8} tilt={2}>
+            <Link
+              to="/console"
+              className="inline-flex min-h-[48px] items-center gap-4 bg-brand px-6 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0D] transition-transform hover:brightness-110"
+            >
+              <span>HUBUNGKAN ESP32 SEKARANG</span>
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Magnet>
         </div>
       </div>
     </section>

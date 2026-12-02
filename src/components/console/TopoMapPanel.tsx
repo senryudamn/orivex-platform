@@ -1,6 +1,11 @@
 import React, { useState } from 'react';
-import { BatteryCharging, Droplets, Nfc, Radio, Zap } from 'lucide-react';
+import { BatteryCharging, Nfc, Radio, Zap } from 'lucide-react';
 import type { RunnerRecord, StationCode, StationNode } from '../../types/orivex';
+import Topography from '../reactbits/Topography';
+import SloshGauge from '../reactbits/SloshGauge';
+import StatusMark from '../reactbits/StatusMark';
+import DecryptedText from '../reactbits/DecryptedText';
+import ClickSpark from '../reactbits/ClickSpark';
 
 interface TopoMapPanelProps {
   stations: StationNode[];
@@ -46,21 +51,53 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
         </span>
       </div>
 
-      {/* Peta SVG Interaktif */}
-      <div className="relative border-b border-line bg-[#0B0B0D] p-4">
+      {/* Peta SVG Interaktif + Latar WebGL Topography */}
+      <div className="relative overflow-hidden border-b border-line bg-[#0B0B0D] p-4">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+          <Topography
+            color={hasSarAlert ? '#f87171' : '#ff551a'}
+            lightMode={false}
+            lineCount={22}
+            lineWidth={1.1}
+            elevation={0.95}
+            foreground={0.22}
+            tilt={36}
+            speed={0.14}
+            direction="forward"
+            glow={0.35}
+            depthOfField={0.3}
+            fog={0.45}
+            hoverEffect="lift"
+            clickEffect="pulse"
+            majorLines
+            scale={1.05}
+            detail={0.35}
+            morph={0.12}
+            brightness={0.95}
+            markers="plus"
+            glitch={0}
+            opacity={0.25}
+            mouseInteraction
+            mouseRadius={0.9}
+            mouseStrength={0.4}
+            trail={0.25}
+            parallax={0.3}
+            intro
+          />
+        </div>
+
         <svg
           viewBox="0 0 600 280"
-          className="h-auto w-full"
+          className="relative z-10 h-auto w-full"
           role="img"
           aria-label="Peta topografi lintasan Kaliurang Merapi dengan 4 stasiun kontrol ORIVEX"
         >
-          {/* Grid koordinat tipis */}
           <defs>
             <pattern id="topoGrid" width="40" height="40" patternUnits="userSpaceOnUse">
               <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1E1E26" strokeWidth="1" />
             </pattern>
           </defs>
-          <rect width="600" height="280" fill="url(#topoGrid)" />
+          <rect width="600" height="280" fill="url(#topoGrid)" opacity="0.6" />
 
           {/* Garis kontur topografi elevasi */}
           <path
@@ -95,7 +132,7 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
             x="415"
             y="38"
             textAnchor="middle"
-            fill="#6E6E7A"
+            fill="#A6A6AE"
             fontFamily="JetBrains Mono, monospace"
             fontSize="9"
           >
@@ -125,7 +162,15 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
           />
           {hasSarAlert && (
             <g>
-              <rect x="275" y="78" width="122" height="22" fill="#991B1B" stroke="#F87171" strokeWidth="1" />
+              <rect
+                x="275"
+                y="78"
+                width="122"
+                height="22"
+                fill="#991B1B"
+                stroke="#F87171"
+                strokeWidth="1"
+              />
               <text
                 x="336"
                 y="92"
@@ -214,7 +259,7 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
         </svg>
 
         {/* Tombol pilih stasiun ramah keyboard di bawah peta */}
-        <div className="mt-3 grid grid-cols-4 gap-2">
+        <div className="relative z-10 mt-3 grid grid-cols-4 gap-2">
           {stations.map((st) => (
             <button
               key={st.code}
@@ -223,7 +268,7 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
               className={`min-h-[38px] border px-2 font-mono text-[11px] font-bold transition-colors ${
                 st.code === selectedStation
                   ? 'border-[#FF551A] bg-[#FF551A] text-[#0B0B0D]'
-                  : 'border-[#2C2C35] bg-[#141418] text-[#F4F4F0] hover:border-[#FF551A]'
+                  : 'border-[#2C2C35] bg-[#141418]/90 text-[#F4F4F0] hover:border-[#FF551A]'
               }`}
             >
               {st.code}
@@ -232,11 +277,11 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
         </div>
       </div>
 
-      {/* Bawah Peta: Inspektor Node + OLED Virtual + Simulator Tap NFC */}
+      {/* Bawah Peta: Inspektor Node (SloshGauge + StatusMark + DecryptedText OLED) + ClickSpark Tap */}
       <div className="grid grid-cols-1 divide-y divide-line md:grid-cols-12 md:divide-x md:divide-y-0">
         {/* Kiri: Inspektor Telemetri Node + Uji Semprot Air IP67 */}
         <div className="p-5 md:col-span-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="font-mono text-[10px] font-bold text-brand-text">
                 INSPEKTOR NODE TERPILIH
@@ -248,27 +293,53 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
             <button
               type="button"
               onClick={() => onToggleSprayTest(activeNode.code)}
-              className={`inline-flex min-h-[38px] items-center gap-1.5 border px-3 font-mono text-[10px] font-bold ${
+              className={`inline-flex min-h-[38px] items-center border px-3 font-mono text-[10px] font-bold transition-colors ${
                 activeNode.waterproofTestActive
                   ? 'border-ok bg-ok/10 text-ok'
                   : 'border-line-strong bg-canvas text-ink hover:border-brand'
               }`}
             >
-              <Droplets className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{activeNode.waterproofTestActive ? 'IP67 BASAH: OK' : 'UJI AIR IP67'}</span>
+              <StatusMark
+                status={activeNode.waterproofTestActive ? 'done' : 'pending'}
+                label={activeNode.waterproofTestActive ? 'IP67 BASAH: OK' : 'UJI AIR IP67'}
+                color={activeNode.waterproofTestActive ? 'var(--status-ok)' : 'var(--text-primary)'}
+                doneColor="var(--status-ok)"
+                size={15}
+                fontSize={10.5}
+                strike={false}
+              />
             </button>
           </div>
 
           <div className="mt-4 grid grid-cols-3 gap-2 font-mono text-xs tabular-nums">
-            <div className="border border-line bg-canvas p-2.5">
-              <span className="flex items-center gap-1 text-[10px] text-muted">
-                <BatteryCharging className="h-3 w-3" aria-hidden="true" />
-                18650
-              </span>
-              <span className="mt-1 block font-bold text-ink">
-                {activeNode.batteryPct}% ({activeNode.batteryVoltage.toFixed(2)}V)
-              </span>
+            <div className="flex items-center justify-between gap-2 border border-line bg-canvas p-2">
+              <div>
+                <span className="flex items-center gap-1 text-[10px] text-muted">
+                  <BatteryCharging className="h-3 w-3" aria-hidden="true" />
+                  18650
+                </span>
+                <span className="mt-1 block text-[11px] font-bold text-ink">
+                  {activeNode.batteryVoltage.toFixed(2)}V
+                </span>
+              </div>
+              <SloshGauge
+                value={activeNode.batteryPct}
+                interactive={false}
+                showValue
+                liquidColor={activeNode.batteryPct < 30 ? '#ff551a' : '#22c55e'}
+                glassColor="var(--bg-surface)"
+                width={42}
+                height={52}
+                radius={0}
+                ticks={3}
+                viscosity={0.18}
+                tilt={0.45}
+                splash={0.4}
+                unit="%"
+                ariaLabel={`Kapasitas baterai 18650 ${activeNode.code}`}
+              />
             </div>
+
             <div className="border border-line bg-canvas p-2.5">
               <span className="flex items-center gap-1 text-[10px] text-muted">
                 <Radio className="h-3 w-3" aria-hidden="true" />
@@ -276,6 +347,7 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
               </span>
               <span className="mt-1 block font-bold text-ok">±{activeNode.rtcDriftPpm} ppm</span>
             </div>
+
             <div className="border border-line bg-canvas p-2.5">
               <span className="flex items-center gap-1 text-[10px] text-muted">
                 <Zap className="h-3 w-3" aria-hidden="true" />
@@ -285,7 +357,7 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
             </div>
           </div>
 
-          {/* Layar OLED 0.96 inci SSD1306 Virtual */}
+          {/* Layar OLED 0.96 inci SSD1306 Virtual dengan DecryptedText */}
           <div className="relative mt-4 overflow-hidden border-2 border-line-strong bg-[#05080F] p-3.5 font-mono text-xs text-[#60A5FA] tabular-nums">
             <div className="flex items-center justify-between border-b border-[#1E293B] pb-1.5 text-[10px]">
               <span className="text-[#FACC15]">OLED 0.96&quot; SSD1306 (0x3C)</span>
@@ -304,9 +376,45 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
               </span>
             </div>
             <div className="mt-2 space-y-1 text-[#E2E8F0]">
-              <div className="font-bold text-[#22C55E]">{oledLines[0]}</div>
-              <div>{oledLines[1]}</div>
-              <div className="text-[#94A3B8]">{oledLines[2]}</div>
+              <div className="font-bold text-[#22C55E]">
+                <DecryptedText
+                  key={`oled-0-${oledLines[0]}`}
+                  text={oledLines[0]}
+                  animateOn="view"
+                  effect="scramble"
+                  sequential
+                  speed={20}
+                  maxIterations={5}
+                  scrambleColor={lastTapFlash === 'ERR' ? '#F87171' : '#FF551A'}
+                  characters="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-_/#"
+                />
+              </div>
+              <div>
+                <DecryptedText
+                  key={`oled-1-${oledLines[1]}`}
+                  text={oledLines[1]}
+                  animateOn="view"
+                  effect="scramble"
+                  sequential
+                  speed={20}
+                  maxIterations={5}
+                  scrambleColor={lastTapFlash === 'ERR' ? '#F87171' : '#FF551A'}
+                  characters="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-_/#±"
+                />
+              </div>
+              <div className="text-[#94A3B8]">
+                <DecryptedText
+                  key={`oled-2-${oledLines[2]}`}
+                  text={oledLines[2]}
+                  animateOn="view"
+                  effect="scramble"
+                  sequential
+                  speed={20}
+                  maxIterations={5}
+                  scrambleColor={lastTapFlash === 'ERR' ? '#F87171' : '#FF551A'}
+                  characters="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:.-_/#>"
+                />
+              </div>
             </div>
             {activeNode.waterproofTestActive && (
               <div className="mt-2 border-t border-[#1E293B] pt-1.5 text-[10px] font-bold text-[#38BDF8]">
@@ -316,7 +424,7 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
           </div>
         </div>
 
-        {/* Kanan: Simulator Tap Gelang RFID Manual */}
+        {/* Kanan: Simulator Tap Gelang RFID Manual dengan ClickSpark */}
         <div className="flex flex-col justify-between p-5 md:col-span-6">
           <div>
             <span className="font-mono text-[10px] font-bold text-brand-text">
@@ -362,16 +470,27 @@ export const TopoMapPanel: React.FC<TopoMapPanelProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onSimulateTap(tapBib, activeNode.code)}
-            className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 bg-brand px-4 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0D] transition-transform hover:brightness-110 active:scale-[0.99]"
-          >
-            <Nfc className="h-4 w-4" aria-hidden="true" />
-            <span>
-              TAP GELANG #{tapBib} KE {activeNode.code} (&lt;50MS)
-            </span>
-          </button>
+          <div className="mt-5">
+            <ClickSpark
+              sparkColor="#ff551a"
+              shape="line"
+              sparkCount={10}
+              sparkSize={12}
+              sparkRadius={28}
+              duration={420}
+            >
+              <button
+                type="button"
+                onClick={() => onSimulateTap(tapBib, activeNode.code)}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 bg-brand px-4 font-mono text-xs font-bold uppercase tracking-wider text-[#0B0B0D] transition-transform hover:brightness-110 active:scale-[0.99]"
+              >
+                <Nfc className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  TAP GELANG #{tapBib} KE {activeNode.code} (&lt;50MS)
+                </span>
+              </button>
+            </ClickSpark>
+          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Download, Printer, Terminal } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Download, Printer, RotateCcw, Terminal } from 'lucide-react';
 import type { RunnerRecord } from '../../types/orivex';
 import {
   formatClockWib,
@@ -7,6 +7,9 @@ import {
   getRunnerTotalMs,
   getSegmentDurationSec,
 } from '../../lib/isolationForest';
+import TearTicket from '../reactbits/TearTicket';
+import TextType from '../reactbits/TextType';
+import AnimatedList, { type AnimatedListItem } from '../reactbits/AnimatedList';
 
 interface ThermalReceiptCardProps {
   runner: RunnerRecord;
@@ -17,10 +20,26 @@ export const ThermalReceiptCard: React.FC<ThermalReceiptCardProps> = ({
   runner,
   serialLogs,
 }) => {
+  const [isTorn, setIsTorn] = useState(false);
+
+  // Pasang ulang kertas struk otomatis setiap kali atlet yang dipilih berganti
+  useEffect(() => {
+    setIsTorn(false);
+  }, [runner.bib]);
+
   const totalMs = getRunnerTotalMs(runner);
   const seg1 = getSegmentDurationSec(runner, 'START', 'POS31');
   const seg2 = getSegmentDurationSec(runner, 'POS31', 'POS32');
   const seg3 = getSegmentDurationSec(runner, 'POS32', 'FINISH');
+
+  const historyLogItems: AnimatedListItem[] = useMemo(
+    () =>
+      serialLogs.slice(1).map((line, idx) => ({
+        id: `${idx}-${line.slice(0, 18)}`,
+        title: line,
+      })),
+    [serialLogs]
+  );
 
   const handlePrintThermal = () => {
     const iframe = document.createElement('iframe');
@@ -92,7 +111,7 @@ export const ThermalReceiptCard: React.FC<ThermalReceiptCardProps> = ({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Kartu Struk Thermal 58 mm */}
+      {/* Kartu Struk Thermal 58 mm dengan TearTicket Interaktif */}
       <div className="border border-line bg-surface">
         <div className="flex items-center justify-between border-b border-line bg-elevated px-5 py-3">
           <div>
@@ -114,95 +133,144 @@ export const ThermalReceiptCard: React.FC<ThermalReceiptCardProps> = ({
           </button>
         </div>
 
-        {/* Kertas Struk Monospace Realistis */}
-        <div className="flex justify-center bg-canvas p-5">
-          <div className="w-full max-w-[300px] border border-[#C8C5BC] bg-[#FFFFFF] p-4 font-mono text-[11px] leading-relaxed text-[#0B0B0D] tabular-nums">
-            <div className="text-center">
-              <div className="font-display text-2xl tracking-wide">ORIVEX TIMING</div>
-              <div className="text-[10px] text-[#47474D]">KALIURANG - MERAPI TRIAL 2026</div>
-              <div className="text-[10px] text-[#47474D]">IP67 E-PUNCH + RTC DS3231</div>
-            </div>
-
-            <div className="my-2.5 border-t border-dashed border-[#6E6E77]" />
-
-            <div className="flex justify-between">
-              <span>BIB / UID</span>
-              <span className="font-bold">
-                #{runner.bib} / {runner.tagUid.slice(-4)}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span>ATLET</span>
-              <span className="font-bold">{runner.name}</span>
-            </div>
-            <div className="flex justify-between">
-              <span>KLUB</span>
-              <span>{runner.club}</span>
-            </div>
-
-            <div className="my-2.5 border-t border-dashed border-[#6E6E77]" />
-
-            <div className="space-y-1">
-              <div className="flex justify-between">
-                <span>START</span>
-                <span>{formatClockWib(runner.punches.START)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>POS 31</span>
-                <span>
-                  {formatClockWib(runner.punches.POS31)} ({formatDuration(seg1)})
+        <div className="flex flex-col items-center bg-canvas p-5">
+          <TearTicket
+            orientation="vertical"
+            width={300}
+            height={420}
+            stubSize={88}
+            radius={0}
+            holes={14}
+            holeSize={4.5}
+            notch={3}
+            roughness={0.7}
+            tearAngle={28}
+            stretch={24}
+            resistance={0.4}
+            rotate={0}
+            tilt={false}
+            recenter={false}
+            background="#FFFFFF"
+            stubBackground="#F6F5F2"
+            color="#0B0B0D"
+            border
+            borderColor="#C8C5BC"
+            borderWidth={1}
+            torn={isTorn}
+            onTear={() => setIsTorn(true)}
+            ariaLabel={`Sobek bagian bawah struk BIB ${runner.bib}`}
+            stub={
+              <div className="flex h-full flex-col items-center justify-center px-4 text-center font-mono text-[10px] leading-snug text-[#47474D]">
+                <span className="font-bold text-[#0B0B0D]">
+                  DUAL-REDUNDANCY: NTAG215 + W25Q32
+                </span>
+                <span>VERIFIED BY ORIVEX OS REV 2.1</span>
+                <span className="mt-1.5 text-[9px] font-bold tracking-wider text-[#FF4500]">
+                  ↓ SERET KE BAWAH UNTUK SOBEK ↓
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span>POS 32</span>
-                <span>
-                  {formatClockWib(runner.punches.POS32)} ({formatDuration(seg2)})
-                </span>
+            }
+          >
+            <div className="flex h-full flex-col justify-between p-4 font-mono text-[11px] leading-relaxed text-[#0B0B0D] tabular-nums">
+              <div className="text-center">
+                <div className="font-display text-2xl leading-none tracking-wide">
+                  ORIVEX TIMING
+                </div>
+                <div className="mt-0.5 text-[10px] text-[#47474D]">
+                  KALIURANG - MERAPI TRIAL 2026
+                </div>
+                <div className="text-[10px] text-[#47474D]">IP67 E-PUNCH + RTC DS3231</div>
               </div>
-              <div className="flex justify-between">
-                <span>FINISH</span>
-                <span>
-                  {formatClockWib(runner.punches.FINISH)} ({formatDuration(seg3)})
-                </span>
+
+              <div className="border-t border-dashed border-[#6E6E77]" />
+
+              <div className="space-y-0.5">
+                <div className="flex justify-between">
+                  <span>BIB / UID</span>
+                  <span className="font-bold">
+                    #{runner.bib} / {runner.tagUid.slice(-4)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>ATLET</span>
+                  <span className="font-bold">{runner.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>KLUB</span>
+                  <span>{runner.club}</span>
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-[#6E6E77]" />
+
+              <div className="space-y-0.5">
+                <div className="flex justify-between">
+                  <span>START</span>
+                  <span>{formatClockWib(runner.punches.START)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>POS 31</span>
+                  <span>
+                    {formatClockWib(runner.punches.POS31)} ({formatDuration(seg1)})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>POS 32</span>
+                  <span>
+                    {formatClockWib(runner.punches.POS32)} ({formatDuration(seg2)})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>FINISH</span>
+                  <span>
+                    {formatClockWib(runner.punches.FINISH)} ({formatDuration(seg3)})
+                  </span>
+                </div>
+              </div>
+
+              <div className="border-t border-dashed border-[#6E6E77]" />
+
+              <div>
+                <div className="flex justify-between text-sm font-bold">
+                  <span>TOTAL</span>
+                  <span>{totalMs !== null ? formatDuration(totalMs / 1000) : '--:--'}</span>
+                </div>
+                <div className="mt-0.5 flex justify-between">
+                  <span>STATUS</span>
+                  <span
+                    className={`font-bold ${
+                      runner.status === 'FINISHED'
+                        ? 'text-[#15803D]'
+                        : runner.status === 'SAR_ALERT'
+                          ? 'text-[#B91C1C]'
+                          : 'text-[#B83200]'
+                    }`}
+                  >
+                    {runner.status}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>AI iFOREST</span>
+                  <span>s = {runner.anomalyScore.toFixed(2)}</span>
+                </div>
               </div>
             </div>
+          </TearTicket>
 
-            <div className="my-2.5 border-t border-dashed border-[#6E6E77]" />
-
-            <div className="flex justify-between text-sm font-bold">
-              <span>TOTAL</span>
-              <span>{totalMs !== null ? formatDuration(totalMs / 1000) : '--:--'}</span>
-            </div>
-            <div className="mt-1 flex justify-between">
-              <span>STATUS</span>
-              <span
-                className={`font-bold ${
-                  runner.status === 'FINISHED'
-                    ? 'text-[#15803D]'
-                    : runner.status === 'SAR_ALERT'
-                      ? 'text-[#B91C1C]'
-                      : 'text-[#B83200]'
-                }`}
-              >
-                {runner.status}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span>AI iFOREST</span>
-              <span>s = {runner.anomalyScore.toFixed(2)}</span>
-            </div>
-
-            <div className="my-2.5 border-t border-dashed border-[#6E6E77]" />
-            <div className="text-center text-[10px] text-[#47474D]">
-              DUAL-REDUNDANCY: NTAG215 + W25Q32
-              <br />
-              VERIFIED BY ORIVEX OS REV 2.1
-            </div>
-          </div>
+          {isTorn && (
+            <button
+              type="button"
+              onClick={() => setIsTorn(false)}
+              className="mt-3 inline-flex min-h-[34px] items-center gap-1.5 border border-line-strong bg-surface px-3 font-mono text-[10px] font-bold text-ink hover:border-brand"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span>PASANG ULANG KERTAS STRUK</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Terminal Log Serial ESP32 */}
+      {/* Terminal Log Serial ESP32: TextType (Baris Terbaru) + AnimatedList (Riwayat) */}
       <div className="border border-line bg-surface">
         <div className="flex items-center justify-between border-b border-line bg-elevated px-5 py-3">
           <div className="flex items-center gap-2 font-mono text-xs font-bold text-ink">
@@ -219,12 +287,47 @@ export const ThermalReceiptCard: React.FC<ThermalReceiptCardProps> = ({
           </button>
         </div>
 
-        <div className="h-48 overflow-y-auto bg-[#0B0B0D] p-4 font-mono text-[11px] leading-relaxed text-[#22C55E] tabular-nums">
-          {serialLogs.map((line, idx) => (
-            <div key={`${idx}-${line.slice(0, 12)}`} className="border-b border-[#18181F] py-0.5">
-              {line}
+        <div className="bg-[#0B0B0D] p-3 font-mono text-[11px] leading-relaxed text-[#22C55E] tabular-nums">
+          {serialLogs.length > 0 && (
+            <div className="mb-1.5 overflow-x-auto border-b border-[#27272E] pb-1.5">
+              <TextType
+                key={serialLogs[0]}
+                text={[serialLogs[0]]}
+                typingSpeed={14}
+                loop={false}
+                showCursor
+                cursorStyle="underscore"
+                cursorColor="#FF551A"
+                prefix="RX > "
+                prefixColor="#FF551A"
+              />
             </div>
-          ))}
+          )}
+
+          <AnimatedList
+            items={historyLogItems}
+            animation="slide"
+            theme="dark"
+            width="100%"
+            maxHeight={148}
+            radius={0}
+            gap={2}
+            stagger={0.02}
+            frame={false}
+            showGradients={false}
+            displayScrollbar
+            selectOnHover={false}
+            enableArrowNavigation={false}
+            itemClassName="!p-0 !bg-transparent cursor-default"
+            renderItem={(item) => {
+              const line = typeof item === 'string' ? item : String(item.title ?? '');
+              return (
+                <div className="w-full truncate border-b border-[#18181F] py-0.5 font-mono text-[10.5px] text-[#22C55E]/80">
+                  {line}
+                </div>
+              );
+            }}
+          />
         </div>
       </div>
     </div>
